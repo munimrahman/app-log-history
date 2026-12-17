@@ -1,0 +1,54 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+// Every CI run gets a higher version code, so a new APK installs over the old one.
+val buildNumber = (System.getenv("BUILD_NUMBER") ?: System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
+
+android {
+    namespace = "com.munim.browselog"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "com.munim.browselog"
+        minSdk = 30
+        targetSdk = 35
+        versionCode = buildNumber
+        versionName = "1.0.$buildNumber"
+    }
+
+    // A fixed key, so every build can be installed as an update without uninstalling.
+    signingConfigs {
+        create("fixed") {
+            storeFile = file("browselog.keystore")
+            storePassword = "browselog"
+            keyAlias = "browselog"
+            keyPassword = "browselog"
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("fixed")
+        }
+        debug {
+            signingConfig = signingConfigs.getByName("fixed")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
+}
