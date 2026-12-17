@@ -21,7 +21,8 @@ class LogService : AccessibilityService() {
         if (url.isNotEmpty() && url != lastSaved) {
             lastSaved = url
             try {
-                LogDb.get(this).insert(System.currentTimeMillis(), url)
+                val id = LogDb.get(this).insert(System.currentTimeMillis(), url)
+                if (id > 0) Previewer.enqueue(this, id, url)
             } catch (e: Exception) {
             }
         }

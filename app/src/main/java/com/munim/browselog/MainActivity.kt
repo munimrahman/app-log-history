@@ -16,6 +16,13 @@ import android.provider.Settings
 import android.text.Editable
 import android.text.TextUtils
 import android.text.TextWatcher
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.util.LruCache
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -23,6 +30,8 @@ import android.view.WindowManager
 import android.widget.BaseAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
@@ -93,7 +102,13 @@ class MainActivity : Activity() {
 
         val list = ListView(this)
         list.adapter = adapter
-        list.setOnItemClickListener { _, _, position, _ -> showActions(items[position]) }
+        list.setOnItemClickListener { _, _, position, _ ->
+            PagePopup.show(this, db, items[position]) { reload() }
+        }
+        list.setOnItemLongClickListener { _, _, position, _ ->
+            showActions(items[position])
+            true
+        }
 
         content.addView(status)
         content.addView(enableBtn)
@@ -105,6 +120,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        Previewer.onChanged = Runnable { if (unlocked) reload() }
         if (unlocked) {
             refreshStatus()
             reload()
@@ -115,6 +131,7 @@ class MainActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
+        Previewer.onChanged = null
         // Leaving the app locks it again.
         if (!isChangingConfigurations && !authShowing) {
             unlocked = false
@@ -124,6 +141,10 @@ class MainActivity : Activity() {
 
     private fun authenticate() {
         if (authShowing) return
+        if (BuildConfig.SKIP_LOCK) {
+            unlock()
+            return
+        }
         val km = getSystemService(KeyguardManager::class.java)
         if (km == null || !km.isDeviceSecure) {
             noLockWarning = true
@@ -161,6 +182,13 @@ class MainActivity : Activity() {
         content.visibility = View.VISIBLE
         refreshStatus()
         reload()
+        // Entries saved before titles existed, or whose lookup failed (for example, offline).
+        Thread {
+            try {
+                for (v in db.withoutPreview(100)) Previewer.enqueue(this, v.id, v.url)
+            } catch (e: Exception) {
+            }
+        }.start()
     }
 
     private fun isServiceOn(): Boolean {
@@ -190,8 +218,8 @@ class MainActivity : Activity() {
 
     private fun showActions(visit: Visit) {
         AlertDialog.Builder(this)
-            .setTitle(visit.url)
-            .setItems(arrayOf("Copy", "Open", "Delete")) { _, which ->
+            .setTitle(visit.title?.takeIf { it.isNotEmpty() } ?: visit.url)
+            .setItems(arrayOf("Copy", "Open in browser", "Delete")) { _, which ->
                 when (which) {
                     0 -> {
                         val cm = getSystemService(ClipboardManager::class.java)
@@ -231,20 +259,100 @@ class MainActivity : Activity() {
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
+    private class Row(
+        val root: LinearLayout,
+        val imageBox: FrameLayout,
+        val image: ImageView,
+        val play: TextView,
+        val title: TextView,
+        val summary: TextView,
+        val meta: TextView
+    )
+
+    private val thumbs = object : LruCache<Long, Bitmap>(80) {}
+
+    private fun thumbOf(v: Visit): Bitmap? {
+        thumbs.get(v.id)?.let { return it }
+        val bmp = BitmapFactory.decodeFile(Thumbs.file(this, v.id).path) ?: return null
+        thumbs.put(v.id, bmp)
+        return bmp
+    }
+
+    private fun newRow(): Row {
+        val root = LinearLayout(this)
+        root.orientation = LinearLayout.HORIZONTAL
+        root.setPadding(0, dp(8), 0, dp(8))
+
+        val imageBox = FrameLayout(this)
+        val bg = GradientDrawable()
+        bg.setColor(Color.parseColor("#E5E7EB"))
+        bg.cornerRadius = dp(8).toFloat()
+        imageBox.background = bg
+        imageBox.clipToOutline = true
+        val image = ImageView(this)
+        image.scaleType = ImageView.ScaleType.CENTER_CROP
+        imageBox.addView(image, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val play = TextView(this)
+        play.text = "\u25B6"
+        play.textSize = 18f
+        play.setTextColor(Color.WHITE)
+        play.gravity = Gravity.CENTER
+        val badge = GradientDrawable()
+        badge.shape = GradientDrawable.OVAL
+        badge.setColor(Color.parseColor("#99000000"))
+        play.background = badge
+        imageBox.addView(play, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER))
+        root.addView(imageBox, LinearLayout.LayoutParams(dp(112), dp(84)))
+
+        val texts = LinearLayout(this)
+        texts.orientation = LinearLayout.VERTICAL
+        val title = TextView(this)
+        title.textSize = 15f
+        title.setTypeface(title.typeface, Typeface.BOLD)
+        title.maxLines = 2
+        title.ellipsize = TextUtils.TruncateAt.END
+        val summary = TextView(this)
+        summary.textSize = 12f
+        summary.maxLines = 2
+        summary.ellipsize = TextUtils.TruncateAt.END
+        summary.alpha = 0.75f
+        val meta = TextView(this)
+        meta.textSize = 11f
+        meta.maxLines = 1
+        meta.ellipsize = TextUtils.TruncateAt.END
+        meta.alpha = 0.55f
+        texts.addView(title)
+        texts.addView(summary)
+        texts.addView(meta)
+        val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        lp.leftMargin = dp(10)
+        lp.gravity = Gravity.CENTER_VERTICAL
+        root.addView(texts, lp)
+        return Row(root, imageBox, image, play, title, summary, meta)
+    }
+
     private inner class VisitAdapter : BaseAdapter() {
         override fun getCount(): Int = items.size
         override fun getItem(position: Int): Any = items[position]
         override fun getItemId(position: Int): Long = items[position].id
 
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-            val v = convertView ?: layoutInflater.inflate(android.R.layout.simple_list_item_2, parent, false)
+            val row = (convertView?.tag as? Row) ?: newRow().also { it.root.tag = it }
             val visit = items[position]
-            val t1 = v.findViewById<TextView>(android.R.id.text1)
-            t1.text = visit.url
-            t1.maxLines = 2
-            t1.ellipsize = TextUtils.TruncateAt.END
-            v.findViewById<TextView>(android.R.id.text2).text = timeFmt.format(Date(visit.time))
-            return v
+            val hasTitle = !visit.title.isNullOrEmpty()
+            row.title.text = if (hasTitle) visit.title else visit.url
+            val hasSummary = !visit.summary.isNullOrEmpty()
+            row.summary.visibility = if (hasSummary) View.VISIBLE else View.GONE
+            row.summary.text = visit.summary
+            row.meta.text = (if (hasTitle) visit.url + "  \u00B7  " else "") + timeFmt.format(Date(visit.time))
+            val bmp = if (visit.hasImage) thumbOf(visit) else null
+            row.imageBox.visibility = if (bmp != null || visit.isVideo) View.VISIBLE else View.GONE
+            row.image.setImageBitmap(bmp)
+            // Photos fill the box. Very wide or tall pictures (logos) are shown whole instead of cut.
+            val ratio = if (bmp != null) bmp.width.toFloat() / bmp.height else 1f
+            row.image.scaleType = if (ratio > 2f || ratio < 0.5f) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
+            row.play.visibility = if (visit.isVideo) View.VISIBLE else View.GONE
+            return row.root
         }
     }
 }

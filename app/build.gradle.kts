@@ -28,13 +28,20 @@ android {
         }
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("fixed")
+            buildConfigField("boolean", "SKIP_LOCK", "false")
         }
         debug {
             signingConfig = signingConfigs.getByName("fixed")
+            // Development only: the debug build opens without fingerprint or PIN.
+            buildConfigField("boolean", "SKIP_LOCK", "true")
         }
     }
 

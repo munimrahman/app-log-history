@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Browse Log</string>
-    <string name="service_description">Saves the address of each page you open in Brave into Browse Log on this phone. Nothing is sent anywhere.</string>
+    <string name="service_description">Saves the address of each page you open in Brave into Browse Log on this phone. The log itself never leaves the phone; Browse Log only asks each site for its page title.</string>
     <color name="icon_bg">#1F2937</color>
 </resources>
