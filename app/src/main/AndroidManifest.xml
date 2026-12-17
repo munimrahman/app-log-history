@@ -5,6 +5,15 @@
     <!-- Only for page titles in the list and the popup that opens a saved link. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Lets the app list the installed browsers, for the "Open links in" setting. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"

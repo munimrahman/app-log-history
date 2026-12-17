@@ -1,8 +1,11 @@
 # Browse Log
 
 Saves the address of every page opened in Brave (Android) into a private, locked list
-inside this app, as a link-preview card: picture (a play badge for videos), title and short description. Tap an entry to open it in a popup;
-long-press for Copy, Open in browser and Delete. Brave's own history can stay empty (use Private tabs).
+inside this app, as a link-preview card: picture (a play badge for videos), title and short description. Tap an entry to open it in a popup.
+**Press and hold** a row to start selecting; after that a tap ticks or unticks any row. The bar then offers
+**Bookmark (n)** (to HQ, with tags), **Copy** (the links) and **Delete (n)**; **All** / **None** tick every listed
+row (search hides rows from it, so hidden rows are never touched). There is no "clear everything" button.
+Each row, and the popup's header, has an **open in browser** icon and a **bookmark** icon. Brave's own history can stay empty (use Private tabs).
 
 ## Setup
 
@@ -30,6 +33,25 @@ app's private storage and is never uploaded. The screen is FLAG_SECURE.
 - **Popup:** tapping an entry loads the page in an in-app WebView (cookies off, cache cleared on close).
   A small built-in list of well-known ad and tracker hosts is blocked there (`AdBlock` in
   `PagePopup.kt`). It is far smaller than Brave's blocker and is not Brave's engine.
+
+## HQ bookmarks
+
+The bookmark icon sends `POST https://hq.munimrahman.com/api/bookmarks` with `{ url, title, savedAt }`, the same
+endpoint WebTune uses (HQ plan: `my-hq/plan/bookmarks-plan.md`). HQ is behind Cloudflare Access, so the call needs an
+Access **service token**. Tap **HQ** in the app and type the Client ID and Client Secret. They are kept in the app's
+private storage only, never in the source or git. Saving the same URL again updates the bookmark, it does not
+duplicate it. The icon fills in once HQ answered `200`. Without a token the icon opens the token form instead.
+Saving asks for **tags** (optional, comma separated, 1-32 characters, at most 10; HQ lower-cases them). Your existing
+HQ tags are offered as chips (`GET /api/bookmarks/tags`, which the service token may read). Several selected
+links can be bookmarked at once with the same tags. Saving a link again just adds tags.
+
+## Which browser opens links
+
+The **open in browser** icon uses the browser chosen under **Settings > Open links in**. The default, "System default",
+is whatever Android has as the default browser (Settings > Apps > Default apps > Browser). Pick a specific installed
+browser there to always use it. The popup inside the app is a WebView, separate from this setting.
+Best to create a separate service token for this app in Cloudflare (Zero Trust > Access > Service Auth) and add it
+to the same Access policy WebTune uses, so either can be revoked on its own.
 
 ## Development
 

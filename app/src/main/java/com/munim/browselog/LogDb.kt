@@ -14,7 +14,8 @@ data class Visit(
     val title: String?,
     val summary: String?,
     val hasImage: Boolean,
-    val isVideo: Boolean
+    val isVideo: Boolean,
+    val bookmarked: Boolean
 )
 
 /** Thumbnails live next to the database, in the app's private storage. */
@@ -37,7 +38,7 @@ object Thumbs {
 }
 
 /** The log lives in the app's private storage, which other apps cannot read. */
-class LogDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "log.db", null, 4) {
+class LogDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "log.db", null, 5) {
 
     private val app = ctx.applicationContext
 
@@ -45,7 +46,7 @@ class LogDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "log.db", 
         db.execSQL(
             "CREATE TABLE visits (id INTEGER PRIMARY KEY AUTOINCREMENT, time INTEGER NOT NULL, url TEXT NOT NULL, " +
                 "title TEXT, summary TEXT, has_image INTEGER NOT NULL DEFAULT 0, is_video INTEGER NOT NULL DEFAULT 0, " +
-                "looked INTEGER NOT NULL DEFAULT 0)"
+                "looked INTEGER NOT NULL DEFAULT 0, bookmarked INTEGER NOT NULL DEFAULT 0)"
         )
         db.execSQL("CREATE INDEX visits_time ON visits(time)")
     }
@@ -59,6 +60,7 @@ class LogDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "log.db", 
             // Rows saved before previews had images get looked up again, once.
             db.execSQL("ALTER TABLE visits ADD COLUMN looked INTEGER NOT NULL DEFAULT 0")
         }
+        if (oldVersion < 5) db.execSQL("ALTER TABLE visits ADD COLUMN bookmarked INTEGER NOT NULL DEFAULT 0")
     }
 
     /** Returns the id of the new row. */
@@ -130,7 +132,7 @@ class LogDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "log.db", 
 
     private fun read(c: Cursor) = Visit(
         c.getLong(0), c.getLong(1), c.getString(2), c.getString(3), c.getString(4),
-        c.getInt(5) == 1, c.getInt(6) == 1
+        c.getInt(5) == 1, c.getInt(6) == 1, c.getInt(7) == 1
     )
 
     fun count(): Long {
@@ -144,13 +146,27 @@ class LogDb private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "log.db", 
         Thumbs.delete(app, id)
     }
 
-    fun clear() {
-        writableDatabase.delete("visits", null, null)
-        Thumbs.deleteAll(app)
+    /** Deletes the chosen entries (and their pictures) in one go. */
+    fun deleteMany(ids: Collection<Long>) {
+        val w = writableDatabase
+        w.beginTransaction()
+        try {
+            for (id in ids) w.delete("visits", "id = ?", arrayOf(id.toString()))
+            w.setTransactionSuccessful()
+        } finally {
+            w.endTransaction()
+        }
+        for (id in ids) Thumbs.delete(app, id)
+    }
+
+    fun setBookmarked(id: Long) {
+        val values = ContentValues()
+        values.put("bookmarked", 1)
+        writableDatabase.update("visits", values, "id = ?", arrayOf(id.toString()))
     }
 
     companion object {
-        private const val COLS = "id, time, url, title, summary, has_image, is_video"
+        private const val COLS = "id, time, url, title, summary, has_image, is_video, bookmarked"
 
         @Volatile
         private var instance: LogDb? = null

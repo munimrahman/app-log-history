@@ -14,6 +14,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -66,7 +67,37 @@ object PagePopup {
         val close = Button(activity)
         close.text = "Close"
         close.setOnClickListener { dialog.dismiss() }
+
+        // Saves the link in HQ. Filled once HQ has it.
+        var marked = visit.bookmarked
+        val bookmark = ImageButton(activity)
+        bookmark.background = null
+        bookmark.setColorFilter(label.currentTextColor)
+        bookmark.contentDescription = "Bookmark in HQ"
+        fun drawBookmark() = bookmark.setImageResource(if (marked) R.drawable.ic_bookmark else R.drawable.ic_bookmark_border)
+        drawBookmark()
+        // Saving again is fine: HQ keeps one bookmark per link and adds any new tags to it.
+        bookmark.setOnClickListener {
+            Hq.bookmark(activity, db, visit) { ok ->
+                if (ok) {
+                    marked = true
+                    drawBookmark()
+                    onTitle()
+                }
+            }
+        }
+
+        // Opens the link in the browser chosen in Settings (or the phone's default).
+        val openOut = ImageButton(activity)
+        openOut.background = null
+        openOut.setColorFilter(label.currentTextColor)
+        openOut.contentDescription = "Open in browser"
+        openOut.setImageResource(R.drawable.ic_open_in_new)
+        openOut.setOnClickListener { Browsers.open(activity, visit.url) }
+
         bar.addView(label, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        bar.addView(openOut, LinearLayout.LayoutParams((48 * activity.resources.displayMetrics.density).toInt(), (48 * activity.resources.displayMetrics.density).toInt()))
+        bar.addView(bookmark, LinearLayout.LayoutParams((48 * activity.resources.displayMetrics.density).toInt(), (48 * activity.resources.displayMetrics.density).toInt()))
         bar.addView(close)
 
         val progress = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal)

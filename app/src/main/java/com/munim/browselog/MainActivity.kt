@@ -29,6 +29,8 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.BaseAdapter
 import android.widget.Button
+import android.widget.CheckBox
+import android.widget.ImageButton
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -50,6 +52,17 @@ class MainActivity : Activity() {
     private val items = ArrayList<Visit>()
     private val adapter = VisitAdapter()
     private val timeFmt = SimpleDateFormat("dd MMM yyyy, h:mm a", Locale.getDefault())
+
+    // Select mode: tick rows, then delete them together. There is no "clear everything" button;
+    // "All" ticks every row that is currently listed.
+    private var selecting = false
+    private val selected = HashSet<Long>()
+    private lateinit var selBar: LinearLayout
+    private lateinit var selCount: TextView
+    private lateinit var allBtn: Button
+    private lateinit var delBtn: Button
+    private lateinit var markBtn: Button
+    private lateinit var copyBtn: Button
 
     private var unlocked = false
     private var authShowing = false
@@ -91,28 +104,86 @@ class MainActivity : Activity() {
             }
         })
 
-        val clearBtn = Button(this)
-        clearBtn.text = "Clear all"
-        clearBtn.setOnClickListener { confirmClear() }
+        // Settings: the HQ token and which browser "open in browser" uses.
+        val settingsBtn = Button(this)
+        settingsBtn.text = "Settings"
+        settingsBtn.setOnClickListener { showSettings() }
 
         val row = LinearLayout(this)
         row.orientation = LinearLayout.HORIZONTAL
         row.addView(search, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        row.addView(clearBtn)
+        row.addView(settingsBtn)
+
+        // Shown after a long-press. First line: count, All/None, Cancel. Second line: what to do with the ticked rows.
+        selBar = LinearLayout(this)
+        selBar.orientation = LinearLayout.VERTICAL
+        val top = LinearLayout(this)
+        top.orientation = LinearLayout.HORIZONTAL
+        top.gravity = Gravity.CENTER_VERTICAL
+        selCount = TextView(this)
+        selCount.textSize = 15f
+        allBtn = Button(this)
+        allBtn.setOnClickListener {
+            if (items.isNotEmpty() && selected.size == items.size) selected.clear()
+            else items.forEach { selected.add(it.id) }
+            refreshSelection()
+        }
+        val cancelBtn = Button(this)
+        cancelBtn.text = "Cancel"
+        cancelBtn.setOnClickListener { setSelecting(false) }
+        top.addView(selCount, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        top.addView(allBtn)
+        top.addView(cancelBtn)
+
+        val bottom = LinearLayout(this)
+        bottom.orientation = LinearLayout.HORIZONTAL
+        markBtn = Button(this)
+        markBtn.setOnClickListener {
+            Hq.bookmarkMany(this, db, selectedVisits()) {
+                setSelecting(false)
+                reload()
+            }
+        }
+        copyBtn = Button(this)
+        copyBtn.text = "Copy"
+        copyBtn.setOnClickListener {
+            val text = selectedVisits().joinToString("\n") { if (it.url.contains("://")) it.url else "https://" + it.url }
+            getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("urls", text))
+            Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
+        }
+        delBtn = Button(this)
+        delBtn.setOnClickListener { confirmDelete() }
+        for (b in listOf(markBtn, copyBtn, delBtn)) {
+            bottom.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        selBar.addView(top)
+        selBar.addView(bottom)
+        selBar.visibility = View.GONE
 
         val list = ListView(this)
         list.adapter = adapter
         list.setOnItemClickListener { _, _, position, _ ->
-            PagePopup.show(this, db, items[position]) { reload() }
+            val v = items[position]
+            if (selecting) {
+                if (!selected.remove(v.id)) selected.add(v.id)
+                refreshSelection()
+            } else {
+                PagePopup.show(this, db, v) { reload() }
+            }
         }
+        // Press and hold a row to start selecting. After that a tap on any row ticks or unticks it.
         list.setOnItemLongClickListener { _, _, position, _ ->
-            showActions(items[position])
+            val v = items[position]
+            selecting = true
+            if (!selected.remove(v.id)) selected.add(v.id)
+            refreshSelection()
             true
         }
 
         content.addView(status)
         content.addView(enableBtn)
         content.addView(row)
+        content.addView(selBar)
         content.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         content.visibility = View.INVISIBLE
         setContentView(content)
@@ -135,6 +206,8 @@ class MainActivity : Activity() {
         // Leaving the app locks it again.
         if (!isChangingConfigurations && !authShowing) {
             unlocked = false
+            selecting = false
+            selected.clear()
             content.visibility = View.INVISIBLE
         }
     }
@@ -206,6 +279,7 @@ class MainActivity : Activity() {
         } else {
             "Logging is OFF. Tap the button, open Browse Log and turn it on."
         }
+        text += if (Hq.isConfigured(this)) "\nHQ bookmarks: ready" else "\nHQ bookmarks: open Settings to add the token"
         if (noLockWarning) text += "\nThis phone has no screen lock, so the log is not locked."
         status.text = text
     }
@@ -213,43 +287,58 @@ class MainActivity : Activity() {
     private fun reload() {
         items.clear()
         items.addAll(db.query(search.text.toString()))
+        // Never delete rows the search has hidden.
+        selected.retainAll(items.map { it.id }.toSet())
+        adapter.notifyDataSetChanged()
+        refreshSelection()
+    }
+
+    private fun setSelecting(on: Boolean) {
+        selecting = on
+        if (!on) selected.clear()
+        refreshSelection()
+    }
+
+    private fun refreshSelection() {
+        selBar.visibility = if (selecting) View.VISIBLE else View.GONE
+        val n = selected.size
+        selCount.text = "$n selected"
+        allBtn.text = if (items.isNotEmpty() && n == items.size) "None" else "All"
+        markBtn.text = if (n > 0) "Bookmark ($n)" else "Bookmark"
+        markBtn.isEnabled = n > 0
+        copyBtn.isEnabled = n > 0
+        delBtn.text = if (n > 0) "Delete ($n)" else "Delete"
+        delBtn.isEnabled = n > 0
         adapter.notifyDataSetChanged()
     }
 
-    private fun showActions(visit: Visit) {
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (selecting) setSelecting(false) else super.onBackPressed()
+    }
+
+    private fun selectedVisits(): List<Visit> = items.filter { it.id in selected }
+
+    private fun showSettings() {
         AlertDialog.Builder(this)
-            .setTitle(visit.title?.takeIf { it.isNotEmpty() } ?: visit.url)
-            .setItems(arrayOf("Copy", "Open in browser", "Delete")) { _, which ->
-                when (which) {
-                    0 -> {
-                        val cm = getSystemService(ClipboardManager::class.java)
-                        cm?.setPrimaryClip(ClipData.newPlainText("url", visit.url))
-                        Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
-                    }
-                    1 -> {
-                        val url = if (visit.url.contains("://")) visit.url else "https://" + visit.url
-                        try {
-                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                        } catch (e: Exception) {
-                            Toast.makeText(this, "Could not open", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                    2 -> {
-                        db.delete(visit.id)
-                        refreshStatus()
-                        reload()
-                    }
-                }
+            .setTitle("Settings")
+            .setItems(arrayOf("HQ token", "Open links in: " + Browsers.chosenLabel(this))) { _, which ->
+                if (which == 0) Hq.showSettings(this) { refreshStatus() }
+                else Browsers.showPicker(this) { showSettings() }
             }
+            .setNegativeButton("Close", null)
             .show()
     }
 
-    private fun confirmClear() {
+    private fun confirmDelete() {
+        val n = selected.size
+        if (n == 0) return
         AlertDialog.Builder(this)
-            .setTitle("Delete the whole log?")
+            .setTitle(if (n == 1) "Delete 1 entry?" else "Delete $n entries?")
             .setMessage("This cannot be undone.")
             .setPositiveButton("Delete") { _, _ ->
-                db.clear()
+                db.deleteMany(ArrayList(selected))
+                setSelecting(false)
                 refreshStatus()
                 reload()
             }
@@ -261,6 +350,9 @@ class MainActivity : Activity() {
 
     private class Row(
         val root: LinearLayout,
+        val check: CheckBox,
+        val bookmark: ImageButton,
+        val openOut: ImageButton,
         val imageBox: FrameLayout,
         val image: ImageView,
         val play: TextView,
@@ -282,6 +374,12 @@ class MainActivity : Activity() {
         val root = LinearLayout(this)
         root.orientation = LinearLayout.HORIZONTAL
         root.setPadding(0, dp(8), 0, dp(8))
+        root.gravity = Gravity.CENTER_VERTICAL
+
+        val check = CheckBox(this)
+        check.isClickable = false
+        check.isFocusable = false
+        root.addView(check, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val imageBox = FrameLayout(this)
         val bg = GradientDrawable()
@@ -328,7 +426,25 @@ class MainActivity : Activity() {
         lp.leftMargin = dp(10)
         lp.gravity = Gravity.CENTER_VERTICAL
         root.addView(texts, lp)
-        return Row(root, imageBox, image, play, title, summary, meta)
+
+        // Saves this link in HQ. Filled once HQ has it.
+        val actions = LinearLayout(this)
+        actions.orientation = LinearLayout.VERTICAL
+        val openOut = ImageButton(this)
+        openOut.background = null
+        openOut.isFocusable = false
+        openOut.contentDescription = "Open in browser"
+        openOut.setImageResource(R.drawable.ic_open_in_new)
+        openOut.setColorFilter(title.currentTextColor)
+        val bookmark = ImageButton(this)
+        bookmark.background = null
+        bookmark.isFocusable = false
+        bookmark.contentDescription = "Bookmark in HQ"
+        bookmark.setColorFilter(title.currentTextColor)
+        actions.addView(openOut, LinearLayout.LayoutParams(dp(40), dp(40)))
+        actions.addView(bookmark, LinearLayout.LayoutParams(dp(40), dp(40)))
+        root.addView(actions)
+        return Row(root, check, bookmark, openOut, imageBox, image, play, title, summary, meta)
     }
 
     private inner class VisitAdapter : BaseAdapter() {
@@ -352,6 +468,16 @@ class MainActivity : Activity() {
             val ratio = if (bmp != null) bmp.width.toFloat() / bmp.height else 1f
             row.image.scaleType = if (ratio > 2f || ratio < 0.5f) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
             row.play.visibility = if (visit.isVideo) View.VISIBLE else View.GONE
+
+            row.check.visibility = if (selecting) View.VISIBLE else View.GONE
+            row.check.isChecked = visit.id in selected
+            (row.bookmark.parent as View).visibility = if (selecting) View.GONE else View.VISIBLE
+            row.openOut.setOnClickListener { Browsers.open(this@MainActivity, visit.url) }
+            row.bookmark.setImageResource(if (visit.bookmarked) R.drawable.ic_bookmark else R.drawable.ic_bookmark_border)
+            // Saving again is fine: HQ keeps one bookmark per link and adds any new tags to it.
+            row.bookmark.setOnClickListener {
+                Hq.bookmark(this@MainActivity, db, visit) { ok -> if (ok) reload() }
+            }
             return row.root
         }
     }

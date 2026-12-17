@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import android.text.Html
 import java.io.ByteArrayOutputStream
+import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -120,6 +121,7 @@ object Previewer {
     /** Null when the page answered but has nothing to show. Throws on network trouble. */
     private fun fetchPage(address: String): Page? {
         val full = pageUrl(address) ?: return null
+        youtubeId(full)?.let { id -> youtube(id)?.let { return it } }
         val conn = open(full, "text/html")
         try {
             val code = conn.responseCode
@@ -156,6 +158,45 @@ object Previewer {
             val imageUrl = image?.let { resolve(full, Html.fromHtml(it, Html.FROM_HTML_MODE_LEGACY).toString().trim()) }
             if (title.isEmpty() && summary.isEmpty() && imageUrl == null) return null
             return Page(title.take(200), summary.take(300), imageUrl, isVideo)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private val videoId = Regex("^[A-Za-z0-9_-]{11}$")
+
+    /** The video id when [full] is a YouTube video (watch, youtu.be, shorts, live, embed), else null. */
+    private fun youtubeId(full: String): String? {
+        val uri = android.net.Uri.parse(full)
+        val host = (uri.host ?: return null).lowercase().removePrefix("www.").removePrefix("m.").removePrefix("music.")
+        val segs = uri.pathSegments
+        val id = when {
+            host == "youtu.be" -> segs.firstOrNull()
+            host == "youtube.com" && segs.firstOrNull() == "watch" -> uri.getQueryParameter("v")
+            host == "youtube.com" && segs.size >= 2 && segs[0] in setOf("shorts", "live", "embed") -> segs[1]
+            else -> null
+        }
+        return if (id != null && videoId.matches(id)) id else null
+    }
+
+    /**
+     * YouTube's own oEmbed answer gives the title and channel without scripts or the consent page.
+     * The picture is the video's standard thumbnail. Null means "use the normal way".
+     */
+    private fun youtube(id: String): Page? {
+        val watch = "https://www.youtube.com/watch?v=$id"
+        val api = "https://www.youtube.com/oembed?format=json&url=" + java.net.URLEncoder.encode(watch, "UTF-8")
+        val conn = open(api, "application/json")
+        try {
+            val code = conn.responseCode
+            if (code == 429 || code >= 500) throw IOException("busy")
+            if (code != 200) return null
+            val json = JSONObject(String(readSome(conn, 65536), Charsets.UTF_8))
+            val title = clean(json.optString("title"))
+            val channel = clean(json.optString("author_name"))
+            if (title.isEmpty()) return null
+            return Page(title.take(200), if (channel.isEmpty()) "YouTube" else "$channel  \u00B7  YouTube",
+                "https://i.ytimg.com/vi/$id/mqdefault.jpg", true)
         } finally {
             conn.disconnect()
         }
