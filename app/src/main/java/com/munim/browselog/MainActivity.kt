@@ -2,16 +2,12 @@ package com.munim.browselog
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.app.KeyguardManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Intent
-import android.hardware.biometrics.BiometricManager
-import android.hardware.biometrics.BiometricPrompt
 import android.net.Uri
 import android.os.Bundle
-import android.os.CancellationSignal
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextUtils
@@ -195,6 +191,10 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        // Phone-wide logger: nudge straight to Accessibility/Notification settings, one at a
+        // time, until both are on - these are the only two things Android won't let this app
+        // (or any app) turn on by itself.
+        PhoneLogger.promptSetupIfNeeded(this)
         Previewer.onChanged = Runnable { if (unlocked) reload() }
         if (unlocked) {
             refreshStatus()
@@ -216,42 +216,10 @@ class MainActivity : Activity() {
         }
     }
 
+    // Phone-wide logger (DeviceLog): no fingerprint/PIN lock on this screen, by request - the
+    // phone-logger branch always opens straight in, unlike Browse Log's own biometric lock.
     private fun authenticate() {
-        if (authShowing) return
-        if (BuildConfig.SKIP_LOCK) {
-            unlock()
-            return
-        }
-        val km = getSystemService(KeyguardManager::class.java)
-        if (km == null || !km.isDeviceSecure) {
-            noLockWarning = true
-            unlock()
-            return
-        }
-        authShowing = true
-        val prompt = BiometricPrompt.Builder(this)
-            .setTitle("Browse Log")
-            .setSubtitle("Unlock to see the log")
-            .setAllowedAuthenticators(
-                BiometricManager.Authenticators.BIOMETRIC_WEAK or
-                    BiometricManager.Authenticators.DEVICE_CREDENTIAL
-            )
-            .build()
-        prompt.authenticate(
-            CancellationSignal(),
-            mainExecutor,
-            object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) {
-                    authShowing = false
-                    unlock()
-                }
-
-                override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
-                    authShowing = false
-                    finish()
-                }
-            }
-        )
+        unlock()
     }
 
     private fun unlock() {
@@ -326,7 +294,7 @@ class MainActivity : Activity() {
     private fun showSettings() {
         AlertDialog.Builder(this)
             .setTitle("Settings")
-            .setItems(arrayOf("HQ token", "Open links in: " + Browsers.chosenLabel(this), "Device Log (phase 1)")) { _, which ->
+            .setItems(arrayOf("HQ token", "Open links in: " + Browsers.chosenLabel(this), "Device Log status")) { _, which ->
                 when (which) {
                     0 -> Hq.showSettings(this) { refreshStatus() }
                     1 -> Browsers.showPicker(this) { showSettings() }

@@ -1,7 +1,6 @@
 package com.munim.browselog
 
 import android.app.Activity
-import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
@@ -10,14 +9,14 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import android.widget.Toast
 
 /**
- * Phase 1 settings screen for the phone-wide logger: turn on the two services that need a
- * system settings screen (Accessibility, Notification access), ask for the runtime permissions
- * the live readers need (call log, SMS, contacts, photos, location), and manually start/stop
- * the LAN dashboard (it also starts itself - see PhoneLogger). Shows each permission one by
- * one so it is obvious which exact one is missing, instead of a single allowed/not-yet line.
+ * Phone-wide logger status screen. Everything that Android allows to be automatic already
+ * happens on its own (see PhoneLogger: runtime permissions are requested and the dashboard
+ * server is started from MainActivity, no buttons needed here for those). All that is left here
+ * is the two things Android will only let the user turn on by hand, for any app - Accessibility
+ * (Screen Text) and Notification access - plus a status readout for troubleshooting (e.g. which
+ * exact permission is still missing if a dashboard tab shows an error).
  *
  * This screen, and everything in this file, is new for the phone-wide logger feature and does
  * not change Browse Log's own MainActivity/LogService flow.
@@ -37,7 +36,7 @@ class DeviceLogActivity : Activity() {
         root.setPadding(pad, pad, pad, pad)
 
         val title = TextView(this)
-        title.text = "Device Log (phase 1)"
+        title.text = "Device Log"
         title.textSize = 20f
         root.addView(title)
 
@@ -51,18 +50,6 @@ class DeviceLogActivity : Activity() {
         addButton(root, "Turn on Notification access") {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         }
-        addButton(root, "Allow call log, SMS, contacts, photos, location") {
-            requestPermissions(runtimePerms, REQ_PERMS)
-        }
-        addButton(root, "Start dashboard") {
-            DashboardService.start(this)
-            Toast.makeText(this, "Starting\u2026", Toast.LENGTH_SHORT).show()
-            root.postDelayed({ refreshStatus() }, 800)
-        }
-        addButton(root, "Stop dashboard") {
-            DashboardService.stop(this)
-            refreshStatus()
-        }
 
         val scroll = ScrollView(this)
         scroll.addView(root)
@@ -71,13 +58,6 @@ class DeviceLogActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        refreshStatus()
-    }
-
-    override fun onRequestPermissionsResult(
-        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         refreshStatus()
     }
 
@@ -91,11 +71,8 @@ class DeviceLogActivity : Activity() {
     }
 
     private fun refreshStatus() {
-        val me = ComponentName(this, ScreenTextService::class.java)
-        val accessibilityOn = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
-            ?.split(':')?.any { ComponentName.unflattenFromString(it) == me } == true
-        val notifOn = Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
-            ?.contains(packageName) == true
+        val accessibilityOn = PhoneLogger.isAccessibilityOn(this)
+        val notifOn = PhoneLogger.isNotificationAccessOn(this)
         val ip = DashboardService.localIp()
 
         val lines = StringBuilder()
@@ -115,9 +92,5 @@ class DeviceLogActivity : Activity() {
             lines.append("Dashboard: connect to WiFi to get an address")
         }
         status.text = lines.toString()
-    }
-
-    companion object {
-        private const val REQ_PERMS = 501
     }
 }
