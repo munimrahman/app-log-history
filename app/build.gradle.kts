@@ -11,7 +11,9 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.munim.browselog"
+        // Different from Browse Log's own "com.munim.browselog", so this installs as a
+        // separate app alongside it instead of trying to overwrite it.
+        applicationId = "com.munim.devicelog"
         minSdk = 30
         targetSdk = 35
         versionCode = buildNumber
