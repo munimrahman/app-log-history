@@ -27,7 +27,7 @@ object SystemLogs {
 
     private fun denied(ctx: Context, perm: String): String? =
         if (ctx.checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED) {
-            "Permission not granted: $perm. Allow it in Settings > Apps > DeviceLog > Permissions."
+            "Permission not granted: $perm. Allow it in Settings > Apps > Notes > Permissions."
         } else null
 
     private fun result(items: JSONArray, error: String? = null): JSONObject {
@@ -45,8 +45,12 @@ object SystemLogs {
             CallLog.Calls.TYPE, CallLog.Calls.DATE, CallLog.Calls.DURATION
         )
         try {
+            // Plain "<column> DESC/ASC", no LIMIT: several of Android's own content providers
+            // (call log and photos included) reject anything past a column + direction in the
+            // sortOrder string with "Invalid token LIMIT" - their query validator just doesn't
+            // allow it there. Capping rows here, after the cursor comes back, works everywhere.
             ctx.contentResolver.query(
-                CallLog.Calls.CONTENT_URI, proj, null, null, "${CallLog.Calls.DATE} DESC LIMIT $limit"
+                CallLog.Calls.CONTENT_URI, proj, null, null, "${CallLog.Calls.DATE} DESC"
             )?.use { c ->
                 val typeNames = mapOf(
                     CallLog.Calls.INCOMING_TYPE to "incoming",
@@ -55,7 +59,7 @@ object SystemLogs {
                     CallLog.Calls.REJECTED_TYPE to "rejected",
                     CallLog.Calls.BLOCKED_TYPE to "blocked"
                 )
-                while (c.moveToNext()) {
+                while (c.moveToNext() && out.length() < limit) {
                     val o = JSONObject()
                     o.put("id", c.getLong(0))
                     o.put("number", c.getString(1) ?: "")
@@ -85,9 +89,9 @@ object SystemLogs {
         )
         try {
             ctx.contentResolver.query(
-                Telephony.Sms.CONTENT_URI, proj, null, null, "${Telephony.Sms.DATE} DESC LIMIT $limit"
+                Telephony.Sms.CONTENT_URI, proj, null, null, "${Telephony.Sms.DATE} DESC"
             )?.use { c ->
-                while (c.moveToNext()) {
+                while (c.moveToNext() && out.length() < limit) {
                     val o = JSONObject()
                     o.put("id", c.getLong(0))
                     o.put("address", c.getString(1) ?: "")
@@ -115,9 +119,9 @@ object SystemLogs {
         try {
             ctx.contentResolver.query(
                 ContactsContract.CommonDataKinds.Phone.CONTENT_URI, proj, null, null,
-                "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC LIMIT $limit"
+                "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC"
             )?.use { c ->
-                while (c.moveToNext()) {
+                while (c.moveToNext() && out.length() < limit) {
                     val o = JSONObject()
                     o.put("id", c.getLong(0))
                     o.put("name", c.getString(1) ?: "")
@@ -148,9 +152,9 @@ object SystemLogs {
         try {
             ctx.contentResolver.query(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI, proj, null, null,
-                "${MediaStore.Images.Media.DATE_ADDED} DESC LIMIT $limit"
+                "${MediaStore.Images.Media.DATE_ADDED} DESC"
             )?.use { c ->
-                while (c.moveToNext()) {
+                while (c.moveToNext() && out.length() < limit) {
                     val o = JSONObject()
                     val path = c.getString(3) ?: ""
                     o.put("id", c.getLong(0))
@@ -187,7 +191,7 @@ object SystemLogs {
         val fineOk = ctx.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         val coarseOk = ctx.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
         if (!fineOk && !coarseOk) {
-            return result(JSONArray(), "Permission not granted: location. Allow it in Settings > Apps > DeviceLog > Permissions.")
+            return result(JSONArray(), "Permission not granted: location. Allow it in Settings > Apps > Notes > Permissions.")
         }
         try {
             val mgr = ctx.getSystemService(Context.LOCATION_SERVICE) as LocationManager
