@@ -74,6 +74,10 @@ class MainActivity : Activity() {
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         db = LogDb.get(this)
 
+        // Phone-wide logger: ask for whatever runtime permissions are still missing, and make
+        // sure the dashboard server is running, every time the app is opened.
+        PhoneLogger.ensureStarted(this)
+
         val pad = dp(12)
         content = LinearLayout(this)
         content.orientation = LinearLayout.VERTICAL

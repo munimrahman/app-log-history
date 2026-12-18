@@ -79,7 +79,15 @@ Adds, on top of Browse Log, a second set of logging that is unrelated to Brave:
 - **Dashboard**: `DashboardServer` is a small built-in HTTP server (plain `ServerSocket`, no
   library) kept alive by the `DashboardService` foreground service. On the same WiFi, open
   `http://<phone's LAN IP>:8090/` in a browser (PC or phone) to see everything above, tab by
-  tab. The IP and the Start/Stop buttons are in Settings > Device Log.
+  tab. The IP and manual Start/Stop buttons are in Settings > Device Log.
+
+**Starts itself.** `PhoneLogger.ensureStarted()` (called from `MainActivity.onCreate`) asks for
+whatever of call log / SMS / contacts / photos permission is still missing, and starts the
+dashboard server, every time the app is opened - no separate settings trip needed for those.
+`BootReceiver` restarts the server after the phone reboots. Accessibility (Screen Text) and
+Notification access cannot be turned on this way: Android only allows the user to enable those
+from its own Settings screens, for any app, so Settings > Device Log is still where those two
+are turned on by hand, once.
 
 No encryption and no online database for this phase; everything stays in local SQLite /
 Android's own providers, served only to the same WiFi network. `main` (plain Browse Log) does
