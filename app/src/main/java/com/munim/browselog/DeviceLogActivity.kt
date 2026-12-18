@@ -1,11 +1,9 @@
 package com.munim.browselog
 
-import android.Manifest
 import android.app.Activity
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Button
@@ -16,9 +14,10 @@ import android.widget.Toast
 
 /**
  * Phase 1 settings screen for the phone-wide logger: turn on the two services that need a
- * system settings screen (Accessibility, Notification access), ask for the three runtime
- * permissions the live readers need (call log, SMS, contacts; photos use READ_MEDIA_IMAGES
- * on Android 13+), and start/stop the LAN dashboard.
+ * system settings screen (Accessibility, Notification access), ask for the runtime permissions
+ * the live readers need (call log, SMS, contacts, photos, location), and manually start/stop
+ * the LAN dashboard (it also starts itself - see PhoneLogger). Shows each permission one by
+ * one so it is obvious which exact one is missing, instead of a single allowed/not-yet line.
  *
  * This screen, and everything in this file, is new for the phone-wide logger feature and does
  * not change Browse Log's own MainActivity/LogService flow.
@@ -27,11 +26,7 @@ class DeviceLogActivity : Activity() {
 
     private lateinit var status: TextView
 
-    private val runtimePerms = arrayOf(
-        Manifest.permission.READ_CALL_LOG,
-        Manifest.permission.READ_SMS,
-        Manifest.permission.READ_CONTACTS
-    ) + if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_IMAGES) else emptyArray()
+    private val runtimePerms = PhoneLogger.runtimePerms()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -56,7 +51,7 @@ class DeviceLogActivity : Activity() {
         addButton(root, "Turn on Notification access") {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         }
-        addButton(root, "Allow call log, SMS, contacts, photos") {
+        addButton(root, "Allow call log, SMS, contacts, photos, location") {
             requestPermissions(runtimePerms, REQ_PERMS)
         }
         addButton(root, "Start dashboard") {
@@ -101,15 +96,18 @@ class DeviceLogActivity : Activity() {
             ?.split(':')?.any { ComponentName.unflattenFromString(it) == me } == true
         val notifOn = Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
             ?.contains(packageName) == true
-        val granted = runtimePerms.all {
-            checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
-        }
         val ip = DashboardService.localIp()
 
         val lines = StringBuilder()
         lines.append("Screen Text: ").append(if (accessibilityOn) "on" else "off").append('\n')
         lines.append("Notification access: ").append(if (notifOn) "on" else "off").append('\n')
-        lines.append("Call log / SMS / contacts / photos: ").append(if (granted) "allowed" else "not yet").append('\n')
+        // Shown one by one, not as a single "allowed/not yet", so it is obvious which exact
+        // permission is still missing instead of a vague all-or-nothing line.
+        for (p in runtimePerms) {
+            val short = p.substringAfterLast('.')
+            val ok = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+            lines.append("  ").append(short).append(": ").append(if (ok) "allowed" else "NOT allowed").append('\n')
+        }
         if (ip != null) {
             lines.append("Dashboard: http://").append(ip).append(":8090\n")
             lines.append("(open that address in a browser on the same WiFi)")

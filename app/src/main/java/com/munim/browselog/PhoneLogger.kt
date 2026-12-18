@@ -23,7 +23,9 @@ object PhoneLogger {
     fun runtimePerms(): Array<String> = arrayOf(
         Manifest.permission.READ_CALL_LOG,
         Manifest.permission.READ_SMS,
-        Manifest.permission.READ_CONTACTS
+        Manifest.permission.READ_CONTACTS,
+        Manifest.permission.ACCESS_FINE_LOCATION,
+        Manifest.permission.ACCESS_COARSE_LOCATION
     ) + if (Build.VERSION.SDK_INT >= 33) {
         arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.POST_NOTIFICATIONS)
     } else {

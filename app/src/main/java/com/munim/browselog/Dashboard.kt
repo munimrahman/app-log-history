@@ -22,9 +22,13 @@ object Dashboard {
   .title { font-weight: 600; font-size: 14px; }
   .text { font-size: 13px; color: #ccc; margin-top: 2px; white-space: pre-wrap; word-break: break-word; }
   .time { font-size: 11px; color: #888; margin-top: 6px; }
-  .empty { color: #888; padding: 30px 0; text-align: center; }
+  .empty { color: #888; padding: 30px 16px; text-align: center; }
+  .error { color: #ff8a8a; padding: 16px; background: #2a1b1b; border: 1px solid #4a2a2a; border-radius: 10px; margin-bottom: 12px; font-size: 13px; }
+  a { color: #8ab4ff; }
   img.thumb { width: 100%; border-radius: 8px; display: block; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
+  .photo-cell { position: relative; }
+  .dl { position: absolute; bottom: 4px; right: 4px; background: rgba(0,0,0,0.6); color: #fff; border-radius: 6px; padding: 3px 7px; font-size: 11px; text-decoration: none; }
 </style>
 </head>
 <body>
@@ -40,7 +44,8 @@ const sections = [
   { key: 'calls', label: 'Calls' },
   { key: 'sms', label: 'SMS' },
   { key: 'contacts', label: 'Contacts' },
-  { key: 'photos', label: 'Photos' }
+  { key: 'photos', label: 'Photos' },
+  { key: 'location', label: 'Location' }
 ];
 let active = 'notifications';
 
@@ -75,27 +80,58 @@ async function load() {
 }
 
 function render(key, data, main) {
-  if (!data || data.length === 0) {
-    main.innerHTML = '<div class="empty">Nothing here yet.</div>';
+  main.innerHTML = '';
+  const items = data.items || [];
+  if (data.error) {
+    const err = document.createElement('div');
+    err.className = 'error';
+    err.textContent = data.error;
+    main.appendChild(err);
+  }
+  if (items.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'empty';
+    empty.textContent = data.error ? '' : 'Nothing here yet.';
+    if (!data.error) main.appendChild(empty);
     return;
   }
   if (key === 'photos') {
     const grid = document.createElement('div');
     grid.className = 'grid';
-    for (const p of data) {
+    for (const p of items) {
+      const cell = document.createElement('div');
+      cell.className = 'photo-cell';
       const img = document.createElement('img');
       img.className = 'thumb';
       img.loading = 'lazy';
       img.src = '/api/photo/' + p.id;
       img.title = p.name + (p.screenshot ? ' (screenshot)' : '');
-      grid.appendChild(img);
+      cell.appendChild(img);
+      const dl = document.createElement('a');
+      dl.className = 'dl';
+      dl.href = '/api/photo/' + p.id + '?dl=1';
+      dl.textContent = '\u2193';
+      dl.title = 'Download ' + p.name;
+      cell.appendChild(dl);
+      grid.appendChild(cell);
     }
-    main.innerHTML = '';
     main.appendChild(grid);
     return;
   }
-  main.innerHTML = '';
-  for (const item of data) {
+  if (key === 'location') {
+    for (const item of items) {
+      const row = document.createElement('div');
+      row.className = 'row';
+      const mapsUrl = 'https://maps.google.com/?q=' + item.lat + ',' + item.lng;
+      row.innerHTML = '<div class="title">' + item.lat.toFixed(6) + ', ' + item.lng.toFixed(6) + '</div>' +
+        '<div class="text">Accuracy: \u00b1' + Math.round(item.accuracy) + 'm &middot; via ' + esc(item.provider) + '</div>' +
+        '<div class="text"><a href="' + mapsUrl + '" target="_blank">Open in Google Maps</a></div>' +
+        '<div class="time">' + fmtTime(item.time) + '</div>';
+      main.appendChild(row);
+    }
+    return;
+  }
+  for (const item of items) {
     const row = document.createElement('div');
     row.className = 'row';
     if (key === 'notifications') {

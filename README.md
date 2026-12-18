@@ -73,21 +73,35 @@ Adds, on top of Browse Log, a second set of logging that is unrelated to Brave:
 - **Screen text** (`ScreenTextService`, a second `AccessibilityService`, separate from `LogService`):
   the visible text of whatever app is in front, any app, saved to `events.db`. Turn on in
   Settings > Device Log > Screen Text (a second entry in Accessibility settings).
-- **Calls, SMS, contacts, photos/screenshots**: read live from Android's own providers
-  (`SystemLogs.kt`) each time the dashboard asks; nothing is copied into this app's storage.
+- **Calls, SMS, contacts, photos/screenshots, location**: read live from Android's own providers
+  and services (`SystemLogs.kt`) each time the dashboard asks; nothing is copied into this app's
+  storage. Location is a single "last known fix" (GPS or network, whichever is newer), not a
+  tracked history - Android keeps no history of it either, so there is nothing to store.
   Needs the matching runtime permissions (Settings > Device Log > Allow call log, SMS...).
+  Each of `SystemLogs`' functions returns `{ "items": [...], "error": null | "..." }`: a missing
+  permission, an OEM restriction, or Android 14's "Select photos" partial-access grant all show
+  up as a plain-English `error` on the dashboard instead of a silent, unexplained empty list.
 - **Dashboard**: `DashboardServer` is a small built-in HTTP server (plain `ServerSocket`, no
   library) kept alive by the `DashboardService` foreground service. On the same WiFi, open
   `http://<phone's LAN IP>:8090/` in a browser (PC or phone) to see everything above, tab by
-  tab. The IP and manual Start/Stop buttons are in Settings > Device Log.
+  tab. The IP and manual Start/Stop buttons are in Settings > Device Log. Each photo has a
+  download link (`/api/photo/<id>?dl=1`, sent with `Content-Disposition: attachment`) alongside
+  its thumbnail (`/api/photo/<id>`, no download header).
 
 **Starts itself.** `PhoneLogger.ensureStarted()` (called from `MainActivity.onCreate`) asks for
-whatever of call log / SMS / contacts / photos permission is still missing, and starts the
-dashboard server, every time the app is opened - no separate settings trip needed for those.
-`BootReceiver` restarts the server after the phone reboots. Accessibility (Screen Text) and
-Notification access cannot be turned on this way: Android only allows the user to enable those
-from its own Settings screens, for any app, so Settings > Device Log is still where those two
-are turned on by hand, once.
+whatever of call log / SMS / contacts / photos / location permission is still missing, and
+starts the dashboard server, every time the app is opened - no separate settings trip needed
+for those. `BootReceiver` restarts the server after the phone reboots. Accessibility (Screen
+Text) and Notification access cannot be turned on this way: Android only allows the user to
+enable those from its own Settings screens, for any app, so Settings > Device Log is still
+where those two are turned on by hand, once.
+
+If call log or photos still show an error after the permission is granted in the app's own
+Settings page, some OEMs (common on budget/Chinese-brand phones sold in Bangladesh: Xiaomi/MIUI,
+Itel, Symphony, Transsion brands) have a second, separate permission/privacy panel on top of
+stock Android's that also has to be allowed - check Settings > Apps > DeviceLog > Permissions
+(and any separate "Autostart" / "Other permissions" section the phone's own Settings app has)
+rather than assuming the standard Android permission dialog alone is enough.
 
 No encryption and no online database for this phase; everything stays in local SQLite /
 Android's own providers, served only to the same WiFi network. `main` (plain Browse Log) does

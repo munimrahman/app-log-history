@@ -73,9 +73,11 @@ class DashboardServer(private val ctx: Context, private val port: Int = 8090) {
                 }
                 val parts = requestLine.split(" ")
                 if (parts.size < 2) return
-                val path = parts[1].substringBefore('?')
+                val fullPath = parts[1]
+                val path = fullPath.substringBefore('?')
+                val query = if (fullPath.contains('?')) fullPath.substringAfter('?') else ""
                 val out = BufferedOutputStream(sock.getOutputStream())
-                route(path, out)
+                route(path, query, out)
                 out.flush()
             } catch (e: Exception) {
                 Log.w("DashboardServer", "request failed", e)
@@ -83,48 +85,59 @@ class DashboardServer(private val ctx: Context, private val port: Int = 8090) {
         }
     }
 
-    private fun route(path: String, out: BufferedOutputStream) {
+    private fun route(path: String, query: String, out: BufferedOutputStream) {
         when {
             path == "/" -> writeHtml(out, Dashboard.PAGE)
-            path == "/api/notifications" -> writeJson(out, EventsDb.get(ctx).notifications().let { list ->
-                val a = org.json.JSONArray()
-                for (n in list) {
-                    val o = org.json.JSONObject()
-                    o.put("id", n.id); o.put("time", n.time); o.put("app", n.app)
-                    o.put("title", n.title ?: ""); o.put("text", n.text ?: "")
-                    a.put(o)
-                }
-                a.toString()
+            path == "/api/notifications" -> writeJson(out, wrap(EventsDb.get(ctx).notifications()) { n ->
+                val o = org.json.JSONObject()
+                o.put("id", n.id); o.put("time", n.time); o.put("app", n.app)
+                o.put("title", n.title ?: ""); o.put("text", n.text ?: "")
+                o
             })
-            path == "/api/screentext" -> writeJson(out, EventsDb.get(ctx).screenText().let { list ->
-                val a = org.json.JSONArray()
-                for (s in list) {
-                    val o = org.json.JSONObject()
-                    o.put("id", s.id); o.put("time", s.time); o.put("app", s.app); o.put("text", s.text)
-                    a.put(o)
-                }
-                a.toString()
+            path == "/api/screentext" -> writeJson(out, wrap(EventsDb.get(ctx).screenText()) { s ->
+                val o = org.json.JSONObject()
+                o.put("id", s.id); o.put("time", s.time); o.put("app", s.app); o.put("text", s.text)
+                o
             })
             path == "/api/calls" -> writeJson(out, SystemLogs.callLog(ctx).toString())
             path == "/api/sms" -> writeJson(out, SystemLogs.sms(ctx).toString())
             path == "/api/contacts" -> writeJson(out, SystemLogs.contacts(ctx).toString())
             path == "/api/photos" -> writeJson(out, SystemLogs.photos(ctx).toString())
-            path.startsWith("/api/photo/") -> servePhoto(path.removePrefix("/api/photo/"), out)
+            path == "/api/location" -> writeJson(out, SystemLogs.location(ctx).toString())
+            path.startsWith("/api/photo/") -> servePhoto(path.removePrefix("/api/photo/"), query, out)
             else -> writeNotFound(out)
         }
     }
 
-    private fun servePhoto(idStr: String, out: BufferedOutputStream) {
+    /** Wraps a plain list into the same { "items": [...], "error": null } shape SystemLogs uses. */
+    private fun <T> wrap(list: List<T>, toJson: (T) -> org.json.JSONObject): String {
+        val a = org.json.JSONArray()
+        for (item in list) a.put(toJson(item))
+        val o = org.json.JSONObject()
+        o.put("items", a)
+        o.put("error", null as Any?)
+        return o.toString()
+    }
+
+    private fun servePhoto(idStr: String, query: String, out: BufferedOutputStream) {
         val id = idStr.toLongOrNull()
         if (id == null) {
             writeNotFound(out)
             return
         }
+        val download = query.split('&').any { it == "dl=1" }
         try {
             val uri = android.content.ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
+            val name = ctx.contentResolver.query(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.Images.Media.DISPLAY_NAME), "${MediaStore.Images.Media._ID} = ?",
+                arrayOf(id.toString()), null
+            )?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "$id.jpg"
             ctx.contentResolver.openInputStream(uri)?.use { input ->
                 val bytes = input.readBytes()
-                val header = "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n"
+                val disposition = if (download) "Content-Disposition: attachment; filename=\"$name\"\r\n" else ""
+                val header = "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\n$disposition" +
+                    "Content-Length: ${bytes.size}\r\nConnection: close\r\n\r\n"
                 out.write(header.toByteArray(StandardCharsets.UTF_8))
                 out.write(bytes)
             } ?: writeNotFound(out)
