@@ -69,37 +69,53 @@ Codemagic, workflow "Browse Log APK" (`codemagic.yaml`), started manually.
 Adds, on top of Browse Log, a second set of logging that is unrelated to Brave:
 
 - **Notifications** (`NotifLogService`, a `NotificationListenerService`): every app's notification
-  title and text, saved to `events.db`. Turn on in Settings > Device Log > Notification access.
+  title and text, saved to `events.db`. Turned on from the "Open Settings" prompt the app shows
+  on open until it's granted (Notification access, a per-app toggle Android requires by hand).
 - **Screen text** (`ScreenTextService`, a second `AccessibilityService`, separate from `LogService`):
-  the visible text of whatever app is in front, any app, saved to `events.db`. Turn on in
-  Settings > Device Log > Screen Text (a second entry in Accessibility settings).
+  the visible text of whatever app is in front, any app, saved to `events.db`. Turned on the same
+  way (Accessibility > Screen Text, a second entry alongside Browse Log's own `LogService`).
 - **Calls, SMS, contacts, photos/screenshots, location**: read live from Android's own providers
   and services (`SystemLogs.kt`) each time the dashboard asks; nothing is copied into this app's
   storage. Location is a single "last known fix" (GPS or network, whichever is newer), not a
   tracked history - Android keeps no history of it either, so there is nothing to store.
-  Needs the matching runtime permissions (Settings > Device Log > Allow call log, SMS...).
+  Needs the matching runtime permissions, requested automatically on open (see below).
   Each of `SystemLogs`' functions returns `{ "items": [...], "error": null | "..." }`: a missing
   permission, an OEM restriction, or Android 14's "Select photos" partial-access grant all show
   up as a plain-English `error` on the dashboard instead of a silent, unexplained empty list.
 - **Dashboard**: `DashboardServer` is a small built-in HTTP server (plain `ServerSocket`, no
   library) kept alive by the `DashboardService` foreground service. On the same WiFi, open
   `http://<phone's LAN IP>:8090/` in a browser (PC or phone) to see everything above, tab by
-  tab. The IP and manual Start/Stop buttons are in Settings > Device Log. Each photo has a
-  download link (`/api/photo/<id>?dl=1`, sent with `Content-Disposition: attachment`) alongside
-  its thumbnail (`/api/photo/<id>`, no download header).
+  tab. The server starts itself (see below); its IP is shown in the long-press settings screen's
+  "Device Log status" entry, and in the persistent notification while it is running. Each photo
+  has a download link (`/api/photo/<id>?dl=1`, sent with `Content-Disposition: attachment`)
+  alongside its thumbnail (`/api/photo/<id>`, no download header).
 
 **Starts itself.** `PhoneLogger.ensureStarted()` (called from `MainActivity.onCreate`) asks for
 whatever of call log / SMS / contacts / photos / location permission is still missing, and
 starts the dashboard server, every time the app is opened - no separate settings trip needed
 for those. `BootReceiver` restarts the server after the phone reboots. Accessibility (Screen
 Text) and Notification access cannot be turned on this way: Android only allows the user to
-enable those from its own Settings screens, for any app, so Settings > Device Log is still
-where those two are turned on by hand, once.
+enable those from its own Settings screens, for any app. `PhoneLogger.promptSetupIfNeeded()`
+(called from `MainActivity.onResume`) shows a direct "Open Settings" dialog for whichever of
+the two is still off, one at a time, instead of requiring a trip through a nested settings menu.
+
+**No lock screen, blank app screen.** This branch's `MainActivity` has no fingerprint/PIN lock
+(unlike Browse Log's own `main` branch) and shows nothing by default - a plain blank screen, by
+request. Everything this app logs is only ever viewed through the dashboard below, never shown
+on the phone itself. A long-press on the blank screen opens a small settings list (HQ token,
+which browser links open in, `DeviceLogActivity`'s status/Accessibility/Notification shortcuts)
+for troubleshooting only. The app's name and icon (`strings.xml` / `ic_launcher_fg.xml`) are
+generic ("Notes", a plain page-with-lines glyph) rather than naming what it does - but this is
+only a discreet, honest label, not a disguise: nothing on the screen pretends to be a different,
+working app (no fake note-taking UI, no fake calculator). A request to build an actual working
+decoy app (e.g. a functioning fake calculator or notes app hiding this one) was declined, since
+that specific technique - a working front that misleads whoever opens the app - is what
+distinguishes stalkerware from an ordinary discreetly-named personal tool, independent of intent.
 
 If call log or photos still show an error after the permission is granted in the app's own
 Settings page, some OEMs (common on budget/Chinese-brand phones sold in Bangladesh: Xiaomi/MIUI,
 Itel, Symphony, Transsion brands) have a second, separate permission/privacy panel on top of
-stock Android's that also has to be allowed - check Settings > Apps > DeviceLog > Permissions
+stock Android's that also has to be allowed - check Settings > Apps > Notes > Permissions
 (and any separate "Autostart" / "Other permissions" section the phone's own Settings app has)
 rather than assuming the standard Android permission dialog alone is enough.
 

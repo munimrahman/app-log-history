@@ -45,8 +45,7 @@
 
         <activity
             android:name=".DeviceLogActivity"
-            android:exported="false"
-            android:label="Device Log" />
+            android:exported="false" />
 
         <service
             android:name=".LogService"

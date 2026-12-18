@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Plain, generic "page with lines" glyph - a neutral stand-in icon, not a copy of any
+     specific app's icon or branding. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
@@ -6,14 +8,22 @@
     android:viewportHeight="108">
     <path
         android:fillColor="#00000000"
-        android:pathData="M54,32 A22,22 0 1,1 53.99,32 Z"
+        android:pathData="M38,24 L70,24 L70,84 L38,84 Z"
         android:strokeWidth="5"
         android:strokeColor="#FFFFFF" />
     <path
-        android:fillColor="#00000000"
-        android:pathData="M54,42 L54,55 L63,61"
         android:strokeLineCap="round"
-        android:strokeLineJoin="round"
         android:strokeWidth="5"
-        android:strokeColor="#FFFFFF" />
+        android:strokeColor="#FFFFFF"
+        android:pathData="M46,40 L62,40" />
+    <path
+        android:strokeLineCap="round"
+        android:strokeWidth="5"
+        android:strokeColor="#FFFFFF"
+        android:pathData="M46,52 L62,52" />
+    <path
+        android:strokeLineCap="round"
+        android:strokeWidth="5"
+        android:strokeColor="#FFFFFF"
+        android:pathData="M46,64 L58,64" />
 </vector>
