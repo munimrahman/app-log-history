@@ -63,3 +63,24 @@ installs over the other, and the log is kept. Do not leave the debug build on th
 
 Codemagic, workflow "Browse Log APK" (`codemagic.yaml`), started manually.
 `app/browselog.keystore` is a throwaway key so updates install over each other.
+
+## Phone-wide logger (phase 1, `phone-logger` branch only)
+
+Adds, on top of Browse Log, a second set of logging that is unrelated to Brave:
+
+- **Notifications** (`NotifLogService`, a `NotificationListenerService`): every app's notification
+  title and text, saved to `events.db`. Turn on in Settings > Device Log > Notification access.
+- **Screen text** (`ScreenTextService`, a second `AccessibilityService`, separate from `LogService`):
+  the visible text of whatever app is in front, any app, saved to `events.db`. Turn on in
+  Settings > Device Log > Screen Text (a second entry in Accessibility settings).
+- **Calls, SMS, contacts, photos/screenshots**: read live from Android's own providers
+  (`SystemLogs.kt`) each time the dashboard asks; nothing is copied into this app's storage.
+  Needs the matching runtime permissions (Settings > Device Log > Allow call log, SMS...).
+- **Dashboard**: `DashboardServer` is a small built-in HTTP server (plain `ServerSocket`, no
+  library) kept alive by the `DashboardService` foreground service. On the same WiFi, open
+  `http://<phone's LAN IP>:8090/` in a browser (PC or phone) to see everything above, tab by
+  tab. The IP and the Start/Stop buttons are in Settings > Device Log.
+
+No encryption and no online database for this phase; everything stays in local SQLite /
+Android's own providers, served only to the same WiFi network. `main` (plain Browse Log) does
+not have any of this.

@@ -322,9 +322,12 @@ class MainActivity : Activity() {
     private fun showSettings() {
         AlertDialog.Builder(this)
             .setTitle("Settings")
-            .setItems(arrayOf("HQ token", "Open links in: " + Browsers.chosenLabel(this))) { _, which ->
-                if (which == 0) Hq.showSettings(this) { refreshStatus() }
-                else Browsers.showPicker(this) { showSettings() }
+            .setItems(arrayOf("HQ token", "Open links in: " + Browsers.chosenLabel(this), "Device Log (phase 1)")) { _, which ->
+                when (which) {
+                    0 -> Hq.showSettings(this) { refreshStatus() }
+                    1 -> Browsers.showPicker(this) { showSettings() }
+                    else -> startActivity(Intent(this, DeviceLogActivity::class.java))
+                }
             }
             .setNegativeButton("Close", null)
             .show()
